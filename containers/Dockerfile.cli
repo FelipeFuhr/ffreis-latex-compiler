@@ -13,7 +13,12 @@
 # via Renovate.
 
 # ── Stage 1: build the Go binary ─────────────────────────────────────────────
-FROM golang:1.25-bookworm AS build
+# Must track go.mod's `go` directive. GOTOOLCHAIN=local in these images means a
+# builder older than that directive fails `go mod download` outright with
+# "go.mod requires go >= X (running go Y)" rather than fetching a newer
+# toolchain -- so bumping the pin in go.mod without bumping this line turns the
+# container build red while every other Go job stays green.
+FROM golang:1.26-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -22,13 +27,31 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/ffreis-latex-compiler ./cmd/ffreis-
 
 # ── Stage 2: runtime with the full LaTeX toolchain ───────────────────────────
 # Island of TeX TeX Live image ships make4ht/tex4ht and a complete TeX tree.
-FROM registry.gitlab.com/islandoftex/images/texlive:latest AS runtime
+# Digest-pinned to what `:latest` resolved to on 2026-12-13. The header above
+# always said to pin this and it never was, so every build silently took
+# whatever multi-GB TeX Live tree was current -- a LaTeX toolchain that changes
+# under you is the kind of dependency that makes one build's output
+# irreproducible from another's. Renovate updates the digest.
+FROM registry.gitlab.com/islandoftex/images/texlive:latest@sha256:4817e449593b3a0ae547200910a337721633926d5dbcd3116ec718e3be1f988d AS runtime
 
 ARG TECTONIC_VERSION=0.15.0
 
+# DL3008 (pin apt versions) is waived deliberately: these are Debian base-image
+# packages whose available versions change with every point release of the base,
+# so a pin here breaks the build on each base bump rather than making it
+# reproducible -- the digest pin on the FROM above is what actually fixes this
+# layer. The directive must sit immediately above the instruction, with no
+# comment between it and the RUN.
+# hadolint ignore=DL3008
 RUN apt-get update \
  && apt-get install -y --no-install-recommends pandoc curl ca-certificates \
  && rm -rf /var/lib/apt/lists/*
+
+# pipefail so a failed download fails the build. Without it the pipeline's
+# exit status is tar's, and `tar -xz` on a truncated or error-page body can
+# succeed having extracted nothing -- the `tectonic --version` below is what
+# has been catching that, one step later than it should.
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 # Tectonic static (musl) binary — no extra runtime deps.
 RUN curl -fsSL \
