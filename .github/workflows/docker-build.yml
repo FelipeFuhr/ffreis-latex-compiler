@@ -22,6 +22,12 @@ on:
 
 permissions:
   contents: read
+  # Required by the callee's build job, which asks for it on behalf of its
+  # harden-runner step. A job may NARROW this block but never widen it, so a
+  # scope the job names and this block omits is a compile-time rejection:
+  # zero jobs, no annotations, and only "this run likely failed because of a
+  # workflow file issue" in the UI.
+  actions: read
   packages: write
 
 concurrency:
@@ -33,8 +39,9 @@ jobs:
   docker:
     permissions:
       contents: read
+      actions: read
       packages: write
-    uses: FelipeFuhr/ffreis-workflows-container/.github/workflows/container-build.yml@00ebbf8d2e040d875aa93d79afa1c4e4f552b1d7 # v1.0.0
+    uses: FelipeFuhr/ffreis-workflows-container/.github/workflows/container-build.yml@26c56b89acf37eb6531ac3ec472cb8a4b751a922
     with:
       image: "ffreis-latex-compiler"
       containerfile: "containers/Dockerfile.cli"
